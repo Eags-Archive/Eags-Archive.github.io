@@ -49,7 +49,8 @@ function render(){
   document.getElementById('list').innerHTML=h||'<tr><td colspan="3" class="mut">Nothing here yet.</td></tr>';
 }
 async function dl(btn){
-  const id=btn.dataset.id,name=btn.dataset.name,label=btn.textContent;
+  const id=+btn.dataset.id,name=btn.dataset.name,label=btn.textContent;
+  const f=files.find(x=>x.id===id);
   let w=null;
   try{
     if(window.showSaveFilePicker){
@@ -57,14 +58,17 @@ async function dl(btn){
       catch(e){if(e.name==='AbortError')return;}
     }
     btn.disabled=true;btn.textContent='0%';
-    const r=await fetch(API+'/dl/'+id);
-    if(!r.ok)throw new Error(r.status);
-    const total=+r.headers.get('content-length')||0,rd=r.body.getReader(),chunks=[];let got=0;
-    for(;;){
-      const {done,value}=await rd.read();if(done)break;
-      got+=value.length;
-      if(w)await w.write(value);else chunks.push(value);
-      btn.textContent=total?Math.floor(got/total*100)+'%':fmt(got);
+    const chunks=[];let got=0;
+    for(let i=0;i<f.parts;i++){
+      const r=await fetch(API+'/parts/'+f.id+'/'+i+'.bin');
+      if(!r.ok)throw new Error(r.status);
+      const rd=r.body.getReader();
+      for(;;){
+        const {done,value}=await rd.read();if(done)break;
+        got+=value.length;
+        if(w)await w.write(value);else chunks.push(value);
+        btn.textContent=Math.floor(got/f.size*100)+'%';
+      }
     }
     if(w)await w.close();
     else{
@@ -78,6 +82,6 @@ async function dl(btn){
   }finally{btn.disabled=false;}
 }
 document.addEventListener('click',e=>{const b=e.target.closest('button.dl');if(b)dl(b);});
-fetch(API+'/api/files').then(r=>r.json()).then(d=>{files=d;render();});
+fetch(API+'/files.json').then(r=>r.json()).then(d=>{files=d;render();});
 addEventListener('hashchange',render);
 </script></body></html>
