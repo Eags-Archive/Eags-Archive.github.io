@@ -43,7 +43,7 @@ function render(){
   document.getElementById('crumbs').innerHTML=crumbs;
   let h='';
   [...folders.keys()].sort(newest).forEach(n=>{const o=folders.get(n);
-    h+='<tr><td class="n">📁 <a class="f" href="#'+encodeURIComponent(prefix+n)+'">'+esc(n)+'</a></td><td class="mut">'+o.c+' file'+(o.c>1?'s':'')+' · '+fmt(o.s)+'</td><td></td></tr>';});
+    h+='<tr><td class="n">📁 <a class="f" href="#'+encodeURIComponent(prefix+n)+'">'+esc(n)+'</a></td><td class="mut">'+o.c+' file'+(o.c>1?'s':'')+' · '+fmt(o.s)+'</td><td>'+(o.c>1?'<button class="dl zip" data-path="'+esc(prefix+n)+'" data-name="'+esc(n)+'">ZIP</button>':'')+'</td></tr>';});
   here.sort((a,b)=>newest(a.leaf,b.leaf)).forEach(f=>{
     h+='<tr><td class="n">'+esc(f.leaf)+'</td><td class="mut">'+fmt(f.size)+'</td><td><button class="dl" data-id="'+f.id+'" data-name="'+esc(f.leaf)+'">Download</button></td></tr>';});
   document.getElementById('list').innerHTML=h||'<tr><td colspan="3" class="mut">Nothing here yet.</td></tr>';
@@ -81,7 +81,99 @@ async function dl(btn){
     btn.textContent='Failed';setTimeout(()=>{btn.textContent=label},3000);
   }finally{btn.disabled=false;}
 }
-document.addEventListener('click',e=>{const b=e.target.closest('button.dl');if(b)dl(b);});
+// ---- streaming ZIP (store, no recompression; ZIP64 when over ~4 GB) ----
+const CRC=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+const crc32=(c,b)=>{c=~c;for(let i=0;i<b.length;i++)c=CRC[(c^b[i])&255]^(c>>>8);return (~c)>>>0};
+const enc=new TextEncoder();
+const mk=n=>{const b=new Uint8Array(n);return[b,new DataView(b.buffer)]};
+const u64=(v,o,n)=>v.setBigUint64(o,BigInt(n),true);
+async function zipFolder(btn){
+  const prefix=btn.dataset.path+'/',root=btn.dataset.name,label=btn.textContent;
+  const list=files.filter(f=>f.name.startsWith(prefix)).sort((a,b)=>col.compare(a.name,b.name));
+  const total=list.reduce((s,f)=>s+f.size,0);
+  const z64=total>0xF0000000;
+  if(!window.showSaveFilePicker&&total>1.5*1073741824){alert('This ZIP is too big to build in this browser. Use Chrome/Edge on desktop, or download the files one by one.');return;}
+  let w=null;
+  try{
+    if(window.showSaveFilePicker){
+      try{w=await (await showSaveFilePicker({suggestedName:root+'.zip',types:[{description:'ZIP archive',accept:{'application/zip':['.zip']}}]})).createWritable();}
+      catch(e){if(e.name==='AbortError')return;}
+    }
+    btn.disabled=true;btn.textContent='0%';
+    const chunks=[];let off=0,got=0;
+    const put=async u=>{off+=u.length;if(w)await w.write(u);else chunks.push(u);};
+    const d=new Date(),dt=(d.getHours()<<11)|(d.getMinutes()<<5)|(d.getSeconds()>>1),dd=((d.getFullYear()-1980)<<9)|((d.getMonth()+1)<<5)|d.getDate();
+    const cd=[];
+    for(const f of list){
+      const name=enc.encode(root+'/'+f.name.slice(prefix.length));
+      const start=off;
+      const [h,v]=mk(30+name.length+(z64?20:0));
+      v.setUint32(0,0x04034b50,true);v.setUint16(4,z64?45:20,true);v.setUint16(6,0x0808,true);
+      v.setUint16(10,dt,true);v.setUint16(12,dd,true);
+      if(z64){v.setUint32(18,0xFFFFFFFF,true);v.setUint32(22,0xFFFFFFFF,true);}
+      v.setUint16(26,name.length,true);v.setUint16(28,z64?20:0,true);
+      h.set(name,30);
+      if(z64){v.setUint16(30+name.length,1,true);v.setUint16(32+name.length,16,true);}
+      await put(h);
+      let c=0,n=0;
+      for(let i=0;i<f.parts;i++){
+        const r=await fetch(API+'/parts/'+f.id+'/'+i+'.bin');
+        if(!r.ok)throw new Error(r.status);
+        const rd=r.body.getReader();
+        for(;;){
+          const {done,value}=await rd.read();if(done)break;
+          c=crc32(c,value);n+=value.length;got+=value.length;
+          await put(value);
+          btn.textContent=Math.floor(got/Math.max(total,1)*100)+'%';
+        }
+      }
+      if(n!==f.size)throw new Error('size mismatch');
+      const [x,xv]=mk(z64?24:16);
+      xv.setUint32(0,0x08074b50,true);xv.setUint32(4,c,true);
+      if(z64){u64(xv,8,n);u64(xv,16,n);}else{xv.setUint32(8,n,true);xv.setUint32(12,n,true);}
+      await put(x);
+      cd.push({name,crc:c,size:n,off:start});
+    }
+    const cdStart=off;
+    for(const e of cd){
+      const [h,v]=mk(46+e.name.length+(z64?28:0));
+      v.setUint32(0,0x02014b50,true);v.setUint16(4,45,true);v.setUint16(6,z64?45:20,true);v.setUint16(8,0x0808,true);
+      v.setUint16(12,dt,true);v.setUint16(14,dd,true);v.setUint32(16,e.crc,true);
+      if(z64){v.setUint32(20,0xFFFFFFFF,true);v.setUint32(24,0xFFFFFFFF,true);v.setUint32(42,0xFFFFFFFF,true);}
+      else{v.setUint32(20,e.size,true);v.setUint32(24,e.size,true);v.setUint32(42,e.off,true);}
+      v.setUint16(28,e.name.length,true);v.setUint16(30,z64?28:0,true);
+      h.set(e.name,46);
+      if(z64){const o=46+e.name.length;v.setUint16(o,1,true);v.setUint16(o+2,24,true);u64(v,o+4,e.size);u64(v,o+12,e.size);u64(v,o+20,e.off);}
+      await put(h);
+    }
+    const cdSize=off-cdStart;
+    if(z64){
+      const z=off;
+      const [a,av]=mk(56);
+      av.setUint32(0,0x06064b50,true);u64(av,4,44);av.setUint16(12,45,true);av.setUint16(14,45,true);
+      u64(av,24,cd.length);u64(av,32,cd.length);u64(av,40,cdSize);u64(av,48,cdStart);
+      await put(a);
+      const [l,lv]=mk(20);
+      lv.setUint32(0,0x07064b50,true);u64(lv,8,z);lv.setUint32(16,1,true);
+      await put(l);
+    }
+    const [e,ev]=mk(22);
+    ev.setUint32(0,0x06054b50,true);
+    ev.setUint16(8,z64?0xFFFF:cd.length,true);ev.setUint16(10,z64?0xFFFF:cd.length,true);
+    ev.setUint32(12,z64?0xFFFFFFFF:cdSize,true);ev.setUint32(16,z64?0xFFFFFFFF:cdStart,true);
+    await put(e);
+    if(w)await w.close();
+    else{
+      const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(chunks,{type:'application/zip'}));a.download=root+'.zip';
+      document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+    }
+    btn.textContent='Done';setTimeout(()=>{btn.textContent=label},2000);
+  }catch(e){
+    if(w)try{await w.abort()}catch(_){}
+    btn.textContent='Failed';setTimeout(()=>{btn.textContent=label},3000);
+  }finally{btn.disabled=false;}
+}
+document.addEventListener('click',e=>{const b=e.target.closest('button.dl');if(!b)return;b.classList.contains('zip')?zipFolder(b):dl(b);});
 fetch(API+'/files.json').then(r=>r.json()).then(d=>{files=d;render();});
 addEventListener('hashchange',render);
 </script></body></html>
