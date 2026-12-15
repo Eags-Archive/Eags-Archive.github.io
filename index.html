@@ -6,7 +6,9 @@
 :root{--bg:#fff;--fg:#1a1a1a;--mut:#666;--bd:#ddd;--ac:#2563eb}
 @media(prefers-color-scheme:dark){:root{--bg:#111;--fg:#eee;--mut:#999;--bd:#333;--ac:#3b82f6}}
 body{font:15px system-ui,sans-serif;background:var(--bg);color:var(--fg);max-width:760px;margin:0 auto;padding:24px}
-h1{margin:0 0 16px}
+h1{margin:0 0 8px}
+#crumbs{margin:0 0 14px;color:var(--mut)}
+#crumbs a,a.f{color:var(--ac);text-decoration:none}
 table{width:100%;border-collapse:collapse}
 td,th{padding:9px 6px;border-bottom:1px solid var(--bd);text-align:left}
 td.n{word-break:break-all}
@@ -14,11 +16,33 @@ td.n{word-break:break-all}
 a.dl{background:var(--ac);color:#fff;padding:5px 12px;border-radius:6px;text-decoration:none;white-space:nowrap}
 </style></head><body>
 <h1>Archive</h1>
+<div id="crumbs"></div>
 <table><thead><tr><th>Name</th><th>Size</th><th></th></tr></thead><tbody id="list"></tbody></table>
 <script>
+const API=''; // leave empty when served by the worker; set to the worker URL if hosted elsewhere
 const fmt=b=>b<1024?b+' B':b<1048576?(b/1024).toFixed(1)+' KB':b<1073741824?(b/1048576).toFixed(1)+' MB':(b/1073741824).toFixed(2)+' GB';
 const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-fetch('/files.json').then(r=>r.json()).then(files=>{
-  document.getElementById('list').innerHTML=files.length?files.map(f=>'<tr><td class="n">'+esc(f.name)+'</td><td class="mut">'+fmt(f.size)+'</td><td><a class="dl" href="/dl/'+f.id+'">Download</a></td></tr>').join(''):'<tr><td colspan="3" class="mut">Nothing here yet.</td></tr>';
-});
+let files=[];
+function render(){
+  const path=decodeURIComponent(location.hash.slice(1));
+  const prefix=path?path+'/':'';
+  const folders=new Map(),here=[];
+  for(const f of files){
+    if(!f.name.startsWith(prefix))continue;
+    const rest=f.name.slice(prefix.length),i=rest.indexOf('/');
+    if(i<0)here.push({...f,leaf:rest});
+    else{const n=rest.slice(0,i),o=folders.get(n)||{c:0,s:0};o.c++;o.s+=f.size;folders.set(n,o);}
+  }
+  let acc='',crumbs='<a href="#">Archive</a>';
+  for(const p of path?path.split('/'):[]){acc+=(acc?'/':'')+p;crumbs+=' / <a href="#'+encodeURIComponent(acc)+'">'+esc(p)+'</a>';}
+  document.getElementById('crumbs').innerHTML=crumbs;
+  let h='';
+  [...folders.keys()].sort().forEach(n=>{const o=folders.get(n);
+    h+='<tr><td class="n">📁 <a class="f" href="#'+encodeURIComponent(prefix+n)+'">'+esc(n)+'</a></td><td class="mut">'+o.c+' file'+(o.c>1?'s':'')+' · '+fmt(o.s)+'</td><td></td></tr>';});
+  here.sort((a,b)=>a.leaf.localeCompare(b.leaf)).forEach(f=>{
+    h+='<tr><td class="n">'+esc(f.leaf)+'</td><td class="mut">'+fmt(f.size)+'</td><td><a class="dl" href="'+API+'/dl/'+f.id+'">Download</a></td></tr>';});
+  document.getElementById('list').innerHTML=h||'<tr><td colspan="3" class="mut">Nothing here yet.</td></tr>';
+}
+fetch(API+'/files.json').then(r=>r.json()).then(d=>{files=d;render();});
+addEventListener('hashchange',render);
 </script></body></html>
