@@ -33,7 +33,7 @@ function render(){
     if(i<0)here.push({...f,leaf:rest});
     else{const n=rest.slice(0,i),o=folders.get(n)||{c:0,s:0};o.c++;o.s+=f.size;folders.set(n,o);}
   }
-  let acc='',crumbs='<a href="#">Archive</a>';
+  let acc='',crumbs='<a href="#">Eags Archive</a>';
   for(const p of path?path.split('/'):[]){acc+=(acc?'/':'')+p;crumbs+=' / <a href="#'+encodeURIComponent(acc)+'">'+esc(p)+'</a>';}
   document.getElementById('crumbs').innerHTML=crumbs;
   let h='';
