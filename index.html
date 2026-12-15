@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Archive</title>
+<style>
+:root{--bg:#fff;--fg:#1a1a1a;--mut:#666;--bd:#ddd;--ac:#2563eb}
+@media(prefers-color-scheme:dark){:root{--bg:#111;--fg:#eee;--mut:#999;--bd:#333;--ac:#3b82f6}}
+body{font:15px system-ui,sans-serif;background:var(--bg);color:var(--fg);max-width:760px;margin:0 auto;padding:24px}
+h1{margin:0 0 16px}
+table{width:100%;border-collapse:collapse}
+td,th{padding:9px 6px;border-bottom:1px solid var(--bd);text-align:left}
+td.n{word-break:break-all}
+.mut{color:var(--mut);white-space:nowrap}
+a.dl{background:var(--ac);color:#fff;padding:5px 12px;border-radius:6px;text-decoration:none;white-space:nowrap}
+</style></head><body>
+<h1>Archive</h1>
+<table><thead><tr><th>Name</th><th>Size</th><th></th></tr></thead><tbody id="list"></tbody></table>
+<script>
+const fmt=b=>b<1024?b+' B':b<1048576?(b/1024).toFixed(1)+' KB':b<1073741824?(b/1048576).toFixed(1)+' MB':(b/1073741824).toFixed(2)+' GB';
+const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+fetch('/files.json').then(r=>r.json()).then(files=>{
+  document.getElementById('list').innerHTML=files.length?files.map(f=>'<tr><td class="n">'+esc(f.name)+'</td><td class="mut">'+fmt(f.size)+'</td><td><a class="dl" href="/dl/'+f.id+'">Download</a></td></tr>').join(''):'<tr><td colspan="3" class="mut">Nothing here yet.</td></tr>';
+});
+</script></body></html>
