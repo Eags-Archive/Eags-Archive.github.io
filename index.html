@@ -23,6 +23,10 @@ const API=''; // leave empty when served by the worker; set to the worker URL if
 const fmt=b=>b<1024?b+' B':b<1048576?(b/1024).toFixed(1)+' KB':b<1073741824?(b/1048576).toFixed(1)+' MB':(b/1073741824).toFixed(2)+' GB';
 const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let files=[];
+const col=new Intl.Collator(undefined,{numeric:true,sensitivity:'base'});
+// newest first: releases (1.x) before old letter-prefixed ones (b1.7.3, a1.2.6, c0.30), then higher numbers first
+const old=n=>/^[a-z]\d/i.test(n)?0:1;
+const newest=(a,b)=>old(b)-old(a)||col.compare(b,a);
 function render(){
   const path=decodeURIComponent(location.hash.slice(1));
   const prefix=path?path+'/':'';
@@ -37,9 +41,9 @@ function render(){
   for(const p of path?path.split('/'):[]){acc+=(acc?'/':'')+p;crumbs+=' / <a href="#'+encodeURIComponent(acc)+'">'+esc(p)+'</a>';}
   document.getElementById('crumbs').innerHTML=crumbs;
   let h='';
-  [...folders.keys()].sort().forEach(n=>{const o=folders.get(n);
+  [...folders.keys()].sort(newest).forEach(n=>{const o=folders.get(n);
     h+='<tr><td class="n">📁 <a class="f" href="#'+encodeURIComponent(prefix+n)+'">'+esc(n)+'</a></td><td class="mut">'+o.c+' file'+(o.c>1?'s':'')+' · '+fmt(o.s)+'</td><td></td></tr>';});
-  here.sort((a,b)=>a.leaf.localeCompare(b.leaf)).forEach(f=>{
+  here.sort((a,b)=>newest(a.leaf,b.leaf)).forEach(f=>{
     h+='<tr><td class="n">'+esc(f.leaf)+'</td><td class="mut">'+fmt(f.size)+'</td><td><a class="dl" href="'+API+'/dl/'+f.id+'">Download</a></td></tr>';});
   document.getElementById('list').innerHTML=h||'<tr><td colspan="3" class="mut">Nothing here yet.</td></tr>';
 }
