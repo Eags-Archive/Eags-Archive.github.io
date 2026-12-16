@@ -19,7 +19,7 @@ a.dl,button.dl{border:0;cursor:pointer;font:inherit;background:var(--ac);color:#
 <div id="crumbs"></div>
 <table><thead><tr><th>Name</th><th>Size</th><th></th></tr></thead><tbody id="list"></tbody></table>
 <script>
-const WORKER='https://archive.jonstearns00-3.workers.dev';
+const WORKER='https://archive.xxj0nxx-xeno.workers.dev';
 const API=location.hostname.endsWith('workers.dev')?'':WORKER; // works on the worker, GitHub Pages, or opened locally
 const fmt=b=>b<1024?b+' B':b<1048576?(b/1024).toFixed(1)+' KB':b<1073741824?(b/1048576).toFixed(1)+' MB':(b/1073741824).toFixed(2)+' GB';
 const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
